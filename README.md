@@ -8,6 +8,8 @@ A Ghidra fork with fixes for reverse engineering Siemens phones.
   declaring the exact `c166.abi=tasking-classic-large` property:
   - Converts typed `PAGE:OFFSET` joins into far pointers.
   - Preserves physical addresses through p-code folding.
+  - Keeps native-width physical-address constants distinct from four-byte
+    TASKING `PAGE:OFFSET` encodings during pointer and symbol recovery.
   - Resolves strings and symbols and makes decompiler tokens navigate to physical addresses.
   - Hides representation-only pointer casts and width conversions.
   - Distinguishes TASKING Classic C166 function pointers from data pointers:
