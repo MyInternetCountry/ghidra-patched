@@ -27,6 +27,9 @@ A Ghidra fork with fixes for reverse engineering Siemens phones.
     pointee types across split word loads.
   - Rejects function-pointer and scalar call results before folding physical
     `R5:R4` halves into a far-data pointer.
+  - Preserves ordered duplicate destinations in manually supplied switch-table
+    overrides and retries index recovery when the complete table-load path
+    becomes available, preventing code addresses from becoming case labels.
   - Raises the type-recovery pass budget from 7 to 20 only for the exact
     `c166.abi=tasking-classic-large` profile; all other architectures retain
     the upstream limit.

@@ -1,0 +1,158 @@
+diff --git a/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.cc
+index 42b10f0e..45492a26 100644
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.cc
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.cc
+@@ -1796,6 +1796,7 @@ JumpBasicOverride::JumpBasicOverride(JumpTable *jt)
+ void JumpBasicOverride::setAddresses(const vector<Address> &adtable)
+ 
+ {
++  suppliedAddresses = adtable;
+   for(int4 i=0;i<adtable.size();++i)
+     adset.insert(adtable[i]);
+ }
+@@ -1856,8 +1857,12 @@ int4 JumpBasicOverride::trialNorm(Funcdata *fd,Varnode *trialvn,uint4 tolerance)
+   uintb addr;
+   uint4 total = 0;
+   uint4 miss = 0;
++  bool preserveDuplicateCases =
++    fd->getArch()->hasProcessorProperty("c166.abi","tasking-classic-large") &&
++    suppliedAddresses.size() > adset.size();
+   set<Address> alreadyseen;
+-  while(total < adset.size()) {
++  while(preserveDuplicateCases ? values.size() < suppliedAddresses.size()
++			       : total < adset.size()) {
+     try {
+       addr = emul.emulatePath(val,pathMeld,startop,trialvn);
+     } catch(LowlevelError &err) { // Something went wrong with emulation
+@@ -1868,13 +1873,16 @@ int4 JumpBasicOverride::trialNorm(Funcdata *fd,Varnode *trialvn,uint4 tolerance)
+     addr = AddrSpace::addressToByte(addr,spc->getWordSize());
+     Address newaddr(spc,addr);
+-    if (adset.find(newaddr) != adset.end()) {
++    bool suppliedEntryMatches = !preserveDuplicateCases ||
++      (values.size() < suppliedAddresses.size() &&
++       newaddr == suppliedAddresses[values.size()]);
++    if (adset.find(newaddr) != adset.end() && suppliedEntryMatches) {
+       if (alreadyseen.insert(newaddr).second) // If this is the first time we've seen this address
+ 	total += 1;		// Count it
+       values.push_back(val);
+       addrtable.push_back(newaddr);
+       // We may be seeing the same (valid) address over and over, without seeing others in -adset-
+       // Terminate if things get too large
+-      if (values.size() > adset.size() + 100) break;
++      if (!preserveDuplicateCases && values.size() > adset.size() + 100) break;
+       miss = 0;
+     }
+     else {
+@@ -1885,7 +1893,8 @@ int4 JumpBasicOverride::trialNorm(Funcdata *fd,Varnode *trialvn,uint4 tolerance)
+   
+   //  if ((loadpoint != (vector<LoadTable> *)0)&&(total == adset.size()))
+   //    emul.collectLoadPoints(*loadpoints);
+-  if (total == adset.size())
++  if (total == adset.size() &&
++      (!preserveDuplicateCases || values.size() == suppliedAddresses.size()))
+     return opi;
+   values.clear();
+   addrtable.clear();
+@@ -1896,14 +1905,20 @@ int4 JumpBasicOverride::trialNorm(Funcdata *fd,Varnode *trialvn,uint4 tolerance)
+ ///
+ /// Since we have an absolute set of addresses, if all else fails we can use the indirect variable
+ /// as the normalized switch and the addresses as the values, similar to JumpModelTrivial
+-void JumpBasicOverride::setupTrivial(void)
++void JumpBasicOverride::setupTrivial(Funcdata *fd)
+ 
+ {
+   set<Address>::const_iterator iter;
+   if (addrtable.empty()) {
+-    for(iter=adset.begin();iter!=adset.end();++iter) {
+-      const Address &addr( *iter );
+-      addrtable.push_back(addr);
++    if (fd->getArch()->hasProcessorProperty("c166.abi","tasking-classic-large") &&
++	!suppliedAddresses.empty()) {
++      addrtable = suppliedAddresses;
++    }
++    else {
++      for(iter=adset.begin();iter!=adset.end();++iter) {
++	const Address &addr( *iter );
++	addrtable.push_back(addr);
++      }
+     }
+   }
+   values.clear();
+@@ -1971,6 +1986,28 @@ bool JumpBasicOverride::recoverModel(Funcdata *fd,PcodeOp *indop,uint4 matchsize
+ {
+   clearCopySpecific();
+   findDeterminingVarnodes(indop,0);
++  if (istrivial &&
++      fd->getArch()->hasProcessorProperty("c166.abi","tasking-classic-large")) {
++    bool hasLoad = false;
++    bool hasConstantScale = false;
++    for(int4 i=0;i<pathMeld.numOps();++i) {
++      PcodeOp *op = pathMeld.getOp(i);
++      hasLoad = hasLoad || op->code() == CPUI_LOAD;
++      hasConstantScale = hasConstantScale ||
++	(op->code() == CPUI_INT_MULT && op->numInput() == 2 &&
++	 (op->getIn(0)->isConstant() || op->getIn(1)->isConstant())) ||
++	(op->code() == CPUI_INT_LEFT && op->numInput() == 2 &&
++	 op->getIn(1)->isConstant());
++    }
++    if (hasLoad && hasConstantScale) {
++      // An early recovery stage may only expose the final code-address join
++      // and force a trivial override.  Retry once a later stage reveals the
++      // complete TASKING table LOAD and scaled case-index path.
++      istrivial = false;
++      values.clear();
++      addrtable.clear();
++    }
++  }
+   if (!istrivial) {		// If we haven't previously decided to use trivial model
+     Varnode *trialvn = (Varnode *)0;
+     if (hash != 0) {
+@@ -1990,7 +2027,7 @@ bool JumpBasicOverride::recoverModel(Funcdata *fd,PcodeOp *indop,uint4 matchsize
+       }
+     }
+   }
+-  setupTrivial();
++  setupTrivial(fd);
+   return true;
+ }
+ 
+@@ -2026,6 +2063,7 @@ JumpModel *JumpBasicOverride::clone(JumpTable *jt) const
+ {
+   JumpBasicOverride *res = new JumpBasicOverride(jt);
+   res->adset = adset;
++  res->suppliedAddresses = suppliedAddresses;
+   res->values = values;
+   res->addrtable = addrtable;
+   res->startingvalue = startingvalue;
+@@ -2085,7 +2123,9 @@ void JumpBasicOverride::decode(Decoder &decoder)
+     if (subId == ELEM_DEST) {
+       VarnodeData vData;
+       vData.decodeFromAttributes(decoder);
+-      adset.insert( vData.getAddr() );
++      Address address = vData.getAddr();
++      suppliedAddresses.push_back(address);
++      adset.insert(address);
+     }
+     else if (subId == ELEM_NORMADDR) {
+       VarnodeData vData;
+diff --git a/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.hh b/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.hh
+index 011549e4..6b18be1e 100644
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.hh
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/jumptable.hh
+@@ -460,6 +460,7 @@ public:
+ /// But it will revert to the trivial model if it can't find a suitable switch variable.
+ class JumpBasicOverride : public JumpBasic {
+   set<Address> adset;		///< Absolute address table (manually specified)
++  vector<Address> suppliedAddresses; ///< Manually supplied entries, including duplicates
+   vector<uintb> values;		///< Normalized switch variable values associated with addresses
+   vector<Address> addrtable;	///< Address associated with each value
+   uintb startingvalue;		///< Possible start for guessing values that match addresses
+@@ -468,7 +469,7 @@ class JumpBasicOverride : public JumpBasic {
+   bool istrivial;		///< \b true if we use a trivial value model
+   int4 findStartOp(Varnode *vn);
+   int4 trialNorm(Funcdata *fd,Varnode *trialvn,uint4 tolerance);
+-  void setupTrivial(void);
++  void setupTrivial(Funcdata *fd);
+   Varnode *findLikelyNorm(void);
+   void clearCopySpecific(void);
+ public:
