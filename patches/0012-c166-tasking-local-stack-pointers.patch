@@ -1,0 +1,50 @@
+diff --git a/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc
+index c0a077e1..90e5051a 100644
+--- a/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc
++++ b/Ghidra/Features/Decompiler/src/decompile/cpp/printc.cc
+@@ -1254,15 +1254,45 @@ void PrintC::opPtrsub(const PcodeOp *op)
+ /// - slot 0 is the spaceid constant
+ /// - slot 1 is the segment, we could conceivably try to annotate the segment here
+ /// - slot 2 is the pointer we are really interested in printing
+ ///
+ /// \param op is the SEGMENTOP PcodeOp
+ void PrintC::opSegmentOp(const PcodeOp *op)
+
+ {
++  if (glb->hasProcessorProperty("c166.abi","tasking-classic-large")) {
++    const Varnode *inner = op->getIn(2);
++    if (inner->isWritten() && inner->getDef()->code() == CPUI_CAST) {
++      const Varnode *masked = inner->getDef()->getIn(0);
++      if (masked->isWritten() && masked->getDef()->code() == CPUI_INT_AND) {
++	const PcodeOp *andOp = masked->getDef();
++	const Varnode *candidate = (const Varnode *)0;
++	if (andOp->getIn(0)->isConstant() && andOp->getIn(0)->getOffset() == 0x3fff)
++	  candidate = andOp->getIn(1);
++	else if (andOp->getIn(1)->isConstant() && andOp->getIn(1)->getOffset() == 0x3fff)
++	  candidate = andOp->getIn(0);
++	if (candidate != (const Varnode *)0 && candidate->isWritten() &&
++	    candidate->getDef()->code() == CPUI_CAST)
++	  candidate = candidate->getDef()->getIn(0);
++	if (candidate != (const Varnode *)0 && candidate->isWritten() &&
++	    candidate->getDef()->code() == CPUI_PTRSUB) {
++	  const Varnode *base = candidate->getDef()->getIn(0);
++	  AddrSpace *stackSpace = glb->getStackSpace();
++	  if (stackSpace != (AddrSpace *)0 && stackSpace->numSpacebase() != 0) {
++	    const VarnodeData &stackPointer = stackSpace->getSpacebase(0);
++	    if (base->getSize() == stackPointer.size &&
++		base->getAddr() == stackPointer.getAddr()) {
++	      pushVn(candidate,op,mods);
++	      return;
++	    }
++	  }
++	}
++      }
++    }
++  }
+   pushVn(op->getIn(2),op,mods);
+ }
+
+ void PrintC::opCpoolRefOp(const PcodeOp *op)
+
+ {
+   const Varnode *outvn = op->getOut();

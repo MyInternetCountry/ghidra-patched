@@ -12,10 +12,10 @@ A Ghidra fork with fixes for reverse engineering Siemens phones.
     TASKING `PAGE:OFFSET` encodings during pointer and symbol recovery.
   - Resolves strings and symbols and makes decompiler tokens navigate to physical addresses.
   - Hides representation-only pointer casts and width conversions.
-  - Distinguishes TASKING Classic C166 function pointers from data pointers:
-    pointers to a Function Definition retain their raw 24-bit
-    `SEGMENT:OFFSET` value, while ordinary pointers continue to use the C166
-    `PAGE:OFFSET` calculation.
+  - Distinguishes TASKING Classic C166 function pointers from data pointers in
+    both decompiler flow and stored `Data` values: pointers to a Function
+    Definition retain their raw 24-bit `SEGMENT:OFFSET` value, while ordinary
+    pointers use the C166 `PAGE:OFFSET` calculation.
   - Keeps other processor and compiler models on the stock segmented-pointer
     behavior, including x86-16 and Z80 specifications with `farpointer="yes"`.
   - Hides representation-only masks and casts when a TASKING far pointer is
@@ -27,6 +27,9 @@ A Ghidra fork with fixes for reverse engineering Siemens phones.
     pointee types across split word loads.
   - Rejects function-pointer and scalar call results before folding physical
     `R5:R4` halves into a far-data pointer.
+  - Rejoins branch-selected split `PAGE:OFFSET` returns when every leaf is a
+    zero constant or adjacent word-load pair, preserving the inferred pointer
+    type without folding arbitrary scalar phi pairs.
   - Preserves ordered duplicate destinations in manually supplied switch-table
     overrides and retries index recovery when the complete table-load path
     becomes available, preventing code addresses from becoming case labels.
