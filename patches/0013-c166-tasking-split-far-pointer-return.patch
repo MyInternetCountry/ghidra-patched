@@ -1,6 +1,8 @@
+diff --git a/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc b/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc
+index 247f2c53..348708b4 100644
 --- a/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc
 +++ b/Ghidra/Features/Decompiler/src/decompile/cpp/ruleaction.cc
-@@ -9376,16 +9376,24 @@
+@@ -9376,16 +9376,24 @@ static PcodeOp *findC166FarPointerMemoryUse(Varnode *vn)
  }
  
  /// Infer the data-pointer type represented by a C166 SEGMENTOP.  Prefer an
@@ -28,7 +30,7 @@
    if (getC166TaskingClassicLargeSegment(data,type) != segdef) {
      Datatype *pointedType;
      if (memoryUse->code() == CPUI_LOAD)
-@@ -9750,6 +9758,93 @@
+@@ -9750,6 +9758,93 @@ static Varnode *recoverC166FarPointerLoadPair(PcodeOp *segmentOp,Funcdata &data,
    return wholeLoad->getOut();
  }
  
@@ -122,7 +124,7 @@
  struct C166PagedPointerTerm {
    Varnode *vn;
    uintb scale;
-@@ -10039,8 +10134,17 @@
+@@ -10039,8 +10134,17 @@ int4 RuleSegment::applyOp(PcodeOp *op,Funcdata &data)
    }
    else if (segdef->hasFarPointerSupport()) {
      Varnode *recoveredWhole = (Varnode *)0;
