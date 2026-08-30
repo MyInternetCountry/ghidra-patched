@@ -117,12 +117,38 @@ if [[ "${build_mode}" == "natives" ]]; then
 		fi
 	fi
 
+	archive_members=(Ghidra GPL)
+	if [[ "${platform}" == win_* ]]; then
+		windows_runtime="${source_dir}/Ghidra/RuntimeScripts/Windows"
+		mkdir -p "${stage_dir}/support/gradle" "${stage_dir}/server"
+		cp -a "${windows_runtime}/ghidraRun.bat" "${stage_dir}/"
+		cp -a "${windows_runtime}/support/." "${stage_dir}/support/"
+		cp -a "${windows_runtime}/server/." "${stage_dir}/server/"
+		cp -a "${source_dir}/gradlew.bat" "${stage_dir}/support/gradle/"
+
+		windows_required=(
+			ghidraRun.bat
+			support/launch.bat
+			support/analyzeHeadless.bat
+			support/gradle/gradlew.bat
+			server/ghidraSvr.bat
+		)
+		for required in "${windows_required[@]}"; do
+			if [[ ! -f "${stage_dir}/${required}" ]]; then
+				echo "Missing staged Windows runtime file: ${required}" >&2
+				exit 1
+			fi
+		done
+		archive_members+=(ghidraRun.bat support server)
+	fi
+
 	archive="ghidra-natives-${platform}.zip"
 	if command -v zip >/dev/null 2>&1; then
-		(cd "${stage_dir}" && zip -qr "${archive_dir}/${archive}" Ghidra GPL)
+		(cd "${stage_dir}" && zip -qr "${archive_dir}/${archive}" \
+			"${archive_members[@]}")
 	elif command -v jar >/dev/null 2>&1; then
 		(cd "${stage_dir}" && jar --create --file "${archive_dir}/${archive}" \
-			--no-manifest Ghidra GPL)
+			--no-manifest "${archive_members[@]}")
 	else
 		echo "Neither zip nor jar is available to create ${archive}" >&2
 		exit 1

@@ -114,6 +114,15 @@ jobs:
             done < <(find "${temp}/Ghidra" "${temp}/GPL" -type d -path "*/os/${artifact}" -print0)
 
             test "${found}" -eq 1
+
+            if [[ "${artifact}" == win_* ]]; then
+              test -f "${temp}/ghidraRun.bat"
+              test -d "${temp}/support"
+              test -d "${temp}/server"
+              cp -a "${temp}/ghidraRun.bat" "${root}/"
+              cp -a "${temp}/support/." "${root}/support/"
+              cp -a "${temp}/server/." "${root}/server/"
+            fi
           }
 
           merge_platform win_x86_64
@@ -125,9 +134,24 @@ jobs:
           test -x "${root}/Ghidra/Features/Decompiler/os/mac_x86_64/decompile"
           test -x "${root}/Ghidra/Features/Decompiler/os/mac_arm_64/decompile"
 
+          windows_required=(
+            ghidraRun.bat
+            support/launch.bat
+            support/analyzeHeadless.bat
+            support/gradle/gradlew.bat
+            server/ghidraSvr.bat
+          )
+          for required in "${windows_required[@]}"; do
+            test -f "${root}/${required}"
+          done
+
           root_name="$(basename "${root}")"
           archive="${root_name}_$(date -u +%Y%m%d).zip"
           (cd package && zip -qr "../dist/${archive}" "${root_name}")
+          archive_entries="$(unzip -Z1 "dist/${archive}")"
+          for required in "${windows_required[@]}"; do
+            grep -Fx "${root_name}/${required}" <<< "${archive_entries}" >/dev/null
+          done
           sha256sum "dist/${archive}" > "dist/${archive}.sha256"
 
       - uses: actions/upload-artifact@v7
