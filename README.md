@@ -1,6 +1,6 @@
 # Ghidra Patched
 
-A Ghidra fork with fixes for reverse engineering Siemens phones.
+A Ghidra fork with fixes for reverse engineering Siemens phones and another ARMV5T phones.
 
 ## Differences from stock Ghidra
 
