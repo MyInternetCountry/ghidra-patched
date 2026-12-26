@@ -11,14 +11,19 @@ permissions:
 
 jobs:
   build:
-    name: Build Linux distribution
-    runs-on: ubuntu-24.04
+    name: Build Windows distribution
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Disable autocrlf
+        shell: bash
+        run: git config --global core.autocrlf false
+
       - name: Build
         shell: bash
         env:
@@ -29,131 +34,34 @@ jobs:
           else
             ./build.sh
           fi
+
       - uses: actions/upload-artifact@v7
         with:
-          name: ghidra-linux_x86_64
+          name: ghidra-win_x86_64
           path: dist/*.zip
           if-no-files-found: error
 
-  natives:
-    name: Build natives ${{ matrix.platform }}
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: windows-2022
-            platform: win_x86_64
-
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "21"
-      - name: Build
-        shell: bash
-        env:
-          GHIDRA_HIDE_DOWNLOAD_PROGRESS: "1"
-          GHIDRA_BUILD_MODE: natives
-          GHIDRA_NATIVE_PLATFORM: ${{ matrix.platform }}
-        run: |
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            GHIDRA_VERSION="${GITHUB_REF_NAME%-*}" ./build.sh
-          else
-            ./build.sh
-          fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ghidra-natives-${{ matrix.platform }}
-          path: dist/ghidra-natives-${{ matrix.platform }}.zip
-          if-no-files-found: error
-
-  package:
-    name: Package multiplatform release
-    needs: [build, natives]
+  publish:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: ghidra-*
-          path: artifacts
+          name: ghidra-win_x86_64
+          path: dist
 
-      - name: Merge platform files
-        shell: bash
+      - name: Checksum
         run: |
           set -euo pipefail
-
-          mkdir -p package dist
-          linux_zip="$(find artifacts/ghidra-linux_x86_64 -name '*.zip' -print -quit)"
-          unzip -q "${linux_zip}" -d package
-          root="$(find package -mindepth 1 -maxdepth 1 -type d -name 'ghidra_*' -print -quit)"
-          test -n "${root}"
-
-          merge_platform() {
-            local artifact="$1"
-            local archive temp source_dir relative destination found
-            archive="$(find "artifacts/ghidra-natives-${artifact}" -name '*.zip' -print -quit)"
-            temp="$(mktemp -d)"
-            unzip -q "${archive}" -d "${temp}"
-            found=0
-
-            while IFS= read -r -d '' source_dir; do
-              relative="${source_dir#"${temp}/"}"
-              destination="${root}/$(dirname "${relative}")"
-              mkdir -p "${destination}"
-              cp -a "${source_dir}" "${destination}/"
-              found=1
-            done < <(find "${temp}/Ghidra" "${temp}/GPL" -type d -path "*/os/${artifact}" -print0)
-
-            test "${found}" -eq 1
-
-            if [[ "${artifact}" == win_* ]]; then
-              test -f "${temp}/ghidraRun.bat"
-              test -d "${temp}/support"
-              test -d "${temp}/server"
-              cp -a "${temp}/ghidraRun.bat" "${root}/"
-              cp -a "${temp}/support/." "${root}/support/"
-              cp -a "${temp}/server/." "${root}/server/"
-            fi
-          }
-
-          merge_platform win_x86_64
-
-          test -x "${root}/Ghidra/Features/Decompiler/os/linux_x86_64/decompile"
-          test -f "${root}/Ghidra/Features/Decompiler/os/win_x86_64/decompile.exe"
-
-          windows_required=(
-            ghidraRun.bat
-            support/launch.bat
-            support/analyzeHeadless.bat
-            support/gradle/gradlew.bat
-            server/ghidraSvr.bat
-          )
-          for required in "${windows_required[@]}"; do
-            test -f "${root}/${required}"
+          for f in dist/*.zip; do
+            sha256sum "$f" > "$f.sha256"
           done
-
-          root_name="$(basename "${root}")"
-          archive="${root_name}_$(date -u +%Y%m%d).zip"
-          (cd package && zip -qr "../dist/${archive}" "${root_name}")
-          archive_entries="$(unzip -Z1 "dist/${archive}")"
-          for required in "${windows_required[@]}"; do
-            grep -Fx "${root_name}/${required}" <<< "${archive_entries}" >/dev/null
-          done
-          sha256sum "dist/${archive}" > "dist/${archive}.sha256"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ghidra-multiplatform
-          path: dist/*
-          if-no-files-found: error
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
