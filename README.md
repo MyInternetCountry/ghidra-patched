@@ -56,4 +56,4 @@ Requires JDK 21, Python 3, and a native C/C++ toolchain.
 
 Sources are cached in `build/`; the host-platform ZIP is written to `dist/`.
 
-Prebuilt archives: [Releases](https://github.com/siemens-mobile-hacks/ghidra-patched/releases).
+Prebuilt archives: [Releases](https://github.com/MyInternetCountry/ghidra-patched/releases).
